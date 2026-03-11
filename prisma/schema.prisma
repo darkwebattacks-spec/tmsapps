@@ -1,0 +1,1655 @@
+// TMS + Freight Marketplace - Complete Database Schema
+// Multi-tenant, Multi-vendor SaaS Platform
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// PLATFORM & TENANCY
+// ============================================
+
+model Tenant {
+  id                String   @id @default(cuid())
+  name              String
+  slug              String   @unique
+  customDomain      String?  @unique
+  planId            String
+  status            TenantStatus @default(TRIAL)
+  trialEndsAt       DateTime?
+  billingEmail      String?
+  taxId             String?
+  currency          String   @default("USD")
+  timezone          String   @default("UTC")
+  locale            String   @default("en")
+  logoUrl           String?
+  primaryColor      String?
+  features          Json?
+  settings          Json?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  plan              SubscriptionPlan @relation(fields: [planId], references: [id])
+  users             User[]
+  sessions          Session[]
+  shippers          Shipper[]
+  vendors           Vendor[]
+  customers         Customer[]
+  warehouses        Warehouse[]
+  vehicles          Vehicle[]
+  drivers           Driver[]
+  shipments         Shipment[]
+  trips             Trip[]
+  loadOffers        LoadOffer[]
+  bids              Bid[]
+  invoices          Invoice[]
+  payments          Payment[]
+  payouts           Payout[]
+  settlements       Settlement[]
+  disputes          Dispute[]
+  geofences         Geofence[]
+  alerts            Alert[]
+  notifications     Notification[]
+  apiKeys           ApiKey[]
+  webhooks          Webhook[]
+  integrations      Integration[]
+  auditLogs         AuditLog[]
+  contracts         CustomerContract[]
+  fleets            VendorFleet[]
+  vendorRatings     VendorRating[]
+  locationEvents    LocationEvent[]
+
+  @@index([slug])
+  @@index([status])
+}
+
+model SubscriptionPlan {
+  id                String   @id @default(cuid())
+  name              String
+  code              String   @unique
+  description       String?
+  priceMonthly      Float
+  priceYearly       Float?
+  maxUsers          Int      @default(5)
+  maxShipments      Int      @default(100)
+  maxVehicles       Int      @default(10)
+  maxDrivers        Int      @default(10)
+  features          Json?
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenants           Tenant[]
+}
+
+enum TenantStatus {
+  TRIAL
+  ACTIVE
+  SUSPENDED
+  CANCELLED
+}
+
+// ============================================
+// USERS, ROLES & PERMISSIONS
+// ============================================
+
+model User {
+  id                String   @id @default(cuid())
+  tenantId          String
+  email             String
+  passwordHash      String?
+  firstName         String?
+  lastName          String?
+  phone             String?
+  avatarUrl         String?
+  status            UserStatus @default(PENDING)
+  emailVerified     DateTime?
+  lastLoginAt       DateTime?
+  preferences       Json?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userRoles         UserRole[]
+  sessions          Session[]
+  shipmentsCreated  Shipment[] @relation("CreatedBy")
+  auditLogs         AuditLog[] @relation("Actor")
+  driver            Driver?
+  shipper           Shipper?
+  vendor            Vendor?
+
+  @@unique([tenantId, email])
+  @@index([tenantId])
+  @@index([email])
+}
+
+model Role {
+  id                String   @id @default(cuid())
+  name              String
+  code              String   @unique
+  description       String?
+  isSystem          Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  userRoles         UserRole[]
+  rolePermissions   RolePermission[]
+}
+
+model Permission {
+  id                String   @id @default(cuid())
+  module            String
+  action            String
+  resource          String
+  description       String?
+  createdAt         DateTime @default(now())
+
+  rolePermissions   RolePermission[]
+
+  @@unique([module, action, resource])
+}
+
+model UserRole {
+  id                String   @id @default(cuid())
+  userId            String
+  roleId            String
+  assignedAt        DateTime @default(now())
+  assignedBy        String?
+
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role              Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+}
+
+model RolePermission {
+  id                String   @id @default(cuid())
+  roleId            String
+  permissionId      String
+
+  role              Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission        Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+}
+
+enum UserStatus {
+  PENDING
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+// ============================================
+// SHIPPERS & CUSTOMERS
+// ============================================
+
+model Shipper {
+  id                String   @id @default(cuid())
+  tenantId          String
+  userId            String?  @unique
+  companyName       String
+  contactName       String?
+  email             String?
+  phone             String?
+  address           String?
+  city              String?
+  state             String?
+  country           String?
+  postalCode        String?
+  taxId             String?
+  creditLimit       Float    @default(0)
+  creditUsed        Float    @default(0)
+  paymentTerms      Int      @default(30)
+  rating            Float    @default(0)
+  totalShipments    Int      @default(0)
+  status            EntityStatus @default(ACTIVE)
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user              User?    @relation(fields: [userId], references: [id])
+  shipments         Shipment[]
+  contracts         CustomerContract[]
+
+  @@index([tenantId])
+}
+
+model Customer {
+  id                String   @id @default(cuid())
+  tenantId          String
+  companyName       String
+  contactName       String?
+  email             String?
+  phone             String?
+  billingAddress    String?
+  billingCity       String?
+  billingState      String?
+  billingCountry    String?
+  billingPostalCode String?
+  shippingAddress   String?
+  shippingCity      String?
+  shippingState     String?
+  shippingCountry   String?
+  shippingPostalCode String?
+  taxId             String?
+  creditLimit       Float    @default(0)
+  creditUsed        Float    @default(0)
+  paymentTerms      Int      @default(30)
+  rating            Float    @default(0)
+  status            EntityStatus @default(ACTIVE)
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  contracts         CustomerContract[]
+  invoices          Invoice[]
+
+  @@index([tenantId])
+}
+
+model CustomerContract {
+  id                String   @id @default(cuid())
+  tenantId          String
+  customerId        String
+  shipperId         String?
+  name              String
+  contractNumber    String
+  startDate         DateTime
+  endDate           DateTime?
+  status            ContractStatus @default(ACTIVE)
+  terms             String?
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer          Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  shipper           Shipper? @relation(fields: [shipperId], references: [id])
+  rateCards         RateCard[]
+  surchargeRules    SurchargeRule[]
+
+  @@index([tenantId])
+  @@index([customerId])
+}
+
+enum ContractStatus {
+  DRAFT
+  ACTIVE
+  EXPIRED
+  TERMINATED
+}
+
+model RateCard {
+  id                String   @id @default(cuid())
+  tenantId          String
+  contractId        String
+  name              String
+  originZone        String?
+  destinationZone   String?
+  vehicleTypeId     String?
+  minWeight         Float?
+  maxWeight         Float?
+  baseRate          Float
+  ratePerKm         Float?
+  ratePerKg         Float?
+  ratePerHour       Float?
+  minCharge         Float?
+  currency          String   @default("USD")
+  effectiveFrom     DateTime
+  effectiveTo       DateTime?
+  status            EntityStatus @default(ACTIVE)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  contract          CustomerContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@index([contractId])
+}
+
+model SurchargeRule {
+  id                String   @id @default(cuid())
+  tenantId          String
+  contractId        String?
+  name              String
+  type              SurchargeType
+  value             Float
+  valueUnit         SurchargeUnit
+  minAmount         Float?
+  maxAmount         Float?
+  appliesFrom       DateTime?
+  appliesTo         DateTime?
+  status            EntityStatus @default(ACTIVE)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  contract          CustomerContract? @relation(fields: [contractId], references: [id])
+
+  @@index([contractId])
+}
+
+enum SurchargeType {
+  FUEL_SURCHARGE
+  HANDLING_FEE
+  WAITING_TIME
+  PEAK_HOUR
+  WEEKEND
+  HOLIDAY
+  INSURANCE
+  TOLL
+  CUSTOM
+}
+
+enum SurchargeUnit {
+  PERCENTAGE
+  FIXED
+  PER_KM
+  PER_HOUR
+}
+
+// ============================================
+// VENDORS & FLEETS
+// ============================================
+
+model Vendor {
+  id                String   @id @default(cuid())
+  tenantId          String
+  userId            String?  @unique
+  companyName       String
+  contactName       String?
+  email             String?
+  phone             String?
+  address           String?
+  city              String?
+  state             String?
+  country           String?
+  postalCode        String?
+  taxId             String?
+  bankName          String?
+  bankAccount       String?
+  bankRouting       String?
+  rating            Float    @default(0)
+  totalTrips        Int      @default(0)
+  completedTrips    Int      @default(0)
+  onTimeRate        Float    @default(0)
+  complianceScore   Float    @default(0)
+  status            VendorStatus @default(PENDING)
+  verifiedAt        DateTime?
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user              User?    @relation(fields: [userId], references: [id])
+  fleets            VendorFleet[]
+  vehicles          Vehicle[]
+  drivers           Driver[]
+  bids              Bid[]
+  trips             Trip[]
+  payouts           Payout[]
+  settlements       Settlement[]
+  ratings           VendorRating[]
+
+  @@index([tenantId])
+  @@index([status])
+}
+
+model VendorFleet {
+  id                String   @id @default(cuid())
+  tenantId          String
+  vendorId          String
+  name              String
+  description       String?
+  baseLocation      String?
+  baseLat           Float?
+  baseLng           Float?
+  status            EntityStatus @default(ACTIVE)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  vendor            Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  vehicles          Vehicle[]
+  drivers           Driver[]
+
+  @@index([vendorId])
+}
+
+enum VendorStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  BLACKLISTED
+}
+
+// ============================================
+// VEHICLES & DRIVERS
+// ============================================
+
+model VehicleType {
+  id                String   @id @default(cuid())
+  name              String
+  code              String   @unique
+  description       String?
+  maxWeight         Float?
+  maxVolume         Float?
+  length            Float?
+  width             Float?
+  height            Float?
+  iconUrl           String?
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  vehicles          Vehicle[]
+}
+
+model Vehicle {
+  id                String   @id @default(cuid())
+  tenantId          String
+  vendorId          String?
+  fleetId           String?
+  vehicleTypeId     String
+  registrationNo    String
+  vin               String?
+  make              String?
+  model             String?
+  year              Int?
+  color             String?
+  capacity          Float?
+  volumeCapacity    Float?
+  fuelType          String?
+  gpsDeviceId       String?
+  status            VehicleStatus @default(ACTIVE)
+  lastLocationLat   Float?
+  lastLocationLng   Float?
+  lastLocationAt    DateTime?
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  vendor            Vendor?  @relation(fields: [vendorId], references: [id])
+  fleet             VendorFleet? @relation(fields: [fleetId], references: [id])
+  vehicleType       VehicleType @relation(fields: [vehicleTypeId], references: [id])
+  documents         VehicleDocument[]
+  trips             Trip[]
+  loadOffers        LoadOffer[]
+  bids              Bid[]
+
+  @@unique([tenantId, registrationNo])
+  @@index([vendorId])
+  @@index([status])
+}
+
+model VehicleDocument {
+  id                String   @id @default(cuid())
+  vehicleId         String
+  type              VehicleDocType
+  documentNumber    String?
+  issueDate         DateTime?
+  expiryDate        DateTime?
+  issuingAuthority  String?
+  documentUrl       String?
+  status            DocStatus @default(PENDING)
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  vehicle           Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId])
+  @@index([expiryDate])
+}
+
+enum VehicleStatus {
+  ACTIVE
+  MAINTENANCE
+  OUT_OF_SERVICE
+  SOLD
+}
+
+enum VehicleDocType {
+  REGISTRATION
+  INSURANCE
+  FITNESS_CERTIFICATE
+  PERMIT
+  POLLUTION_CERTIFICATE
+  OTHER
+}
+
+model Driver {
+  id                String   @id @default(cuid())
+  tenantId          String
+  vendorId          String?
+  fleetId           String?
+  userId            String?  @unique
+  firstName         String
+  lastName          String
+  email             String?
+  phone             String
+  address           String?
+  city              String?
+  state             String?
+  country           String?
+  postalCode        String?
+  licenseNumber     String?
+  licenseExpiry     DateTime?
+  licenseClass      String?
+  dateOfBirth       DateTime?
+  emergencyContact  String?
+  rating            Float    @default(0)
+  totalTrips        Int      @default(0)
+  completedTrips    Int      @default(0)
+  onTimeRate        Float    @default(0)
+  status            DriverStatus @default(PENDING)
+  verifiedAt        DateTime?
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  vendor            Vendor?  @relation(fields: [vendorId], references: [id])
+  fleet             VendorFleet? @relation(fields: [fleetId], references: [id])
+  user              User?    @relation(fields: [userId], references: [id])
+  documents         DriverDocument[]
+  trips             Trip[]
+  locationEvents    LocationEvent[]
+  bids              Bid[]
+
+  @@index([vendorId])
+  @@index([status])
+}
+
+model DriverDocument {
+  id                String   @id @default(cuid())
+  driverId          String
+  type              DriverDocType
+  documentNumber    String?
+  issueDate         DateTime?
+  expiryDate        DateTime?
+  issuingAuthority  String?
+  documentUrl       String?
+  status            DocStatus @default(PENDING)
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  driver            Driver   @relation(fields: [driverId], references: [id], onDelete: Cascade)
+
+  @@index([driverId])
+  @@index([expiryDate])
+}
+
+enum DriverStatus {
+  PENDING
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  BLACKLISTED
+}
+
+enum DriverDocType {
+  LICENSE
+  BACKGROUND_CHECK
+  MEDICAL_CERTIFICATE
+  TRAINING_CERTIFICATE
+  OTHER
+}
+
+enum DocStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+  EXPIRED
+}
+
+// ============================================
+// SHIPMENTS
+// ============================================
+
+model Shipment {
+  id                String   @id @default(cuid())
+  tenantId          String
+  shipmentNumber    String
+  shipperId         String?
+  customerId        String?
+  contractId        String?
+  status            ShipmentStatus @default(DRAFT)
+  priority          ShipmentPriority @default(NORMAL)
+  serviceType       String?
+  description       String?
+  specialInstructions String?
+  hazardous         Boolean  @default(false)
+  hazardousDetails  String?
+  temperature       Float?
+  temperatureUnit   String?
+  value             Float?
+  currency          String   @default("USD")
+  insuranceRequired Boolean  @default(false)
+  totalWeight       Float?
+  totalVolume       Float?
+  totalPieces       Int?
+  estimatedDistance Float?
+  estimatedDuration Float?
+  actualDistance    Float?
+  actualDuration    Float?
+  pickupDate        DateTime?
+  deliveryDate      DateTime?
+  actualPickupDate  DateTime?
+  actualDeliveryDate DateTime?
+  createdById       String?
+  assignedToId      String?
+  notes             String?
+  tags              String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  shipper           Shipper? @relation(fields: [shipperId], references: [id])
+  createdBy         User?    @relation("CreatedBy", fields: [createdById], references: [id])
+  stops             ShipmentStop[]
+  items             ShipmentItem[]
+  statusEvents      ShipmentStatusEvent[]
+  trips             Trip[]
+  loadOffers        LoadOffer[]
+  pod               Pod?
+
+  @@unique([tenantId, shipmentNumber])
+  @@index([tenantId])
+  @@index([status])
+  @@index([shipperId])
+}
+
+model ShipmentStop {
+  id                String   @id @default(cuid())
+  shipmentId        String
+  sequence          Int
+  type              StopType
+  locationName      String?
+  address           String
+  city              String
+  state             String
+  country           String
+  postalCode        String?
+  lat               Float?
+  lng               Float?
+  contactName       String?
+  contactPhone      String?
+  contactEmail      String?
+  instructions      String?
+  plannedDate       DateTime?
+  plannedTimeFrom   String?
+  plannedTimeTo     String?
+  actualDate        DateTime?
+  actualTime        String?
+  status            StopStatus @default(PENDING)
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  shipment          Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  @@unique([shipmentId, sequence])
+  @@index([shipmentId])
+}
+
+model ShipmentItem {
+  id                String   @id @default(cuid())
+  shipmentId        String
+  description       String
+  quantity          Int
+  weight            Float?
+  length            Float?
+  width             Float?
+  height            Float?
+  volume            Float?
+  isStackable       Boolean  @default(true)
+  isFragile         Boolean  @default(false)
+  isHazardous       Boolean  @default(false)
+  temperatureMin    Float?
+  temperatureMax    Float?
+  value             Float?
+  barcode           String?
+  reference         String?
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  shipment          Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  @@index([shipmentId])
+}
+
+model ShipmentStatusEvent {
+  id                String   @id @default(cuid())
+  shipmentId        String
+  status            ShipmentStatus
+  location          String?
+  lat               Float?
+  lng               Float?
+  notes             String?
+  createdAt         DateTime @default(now())
+  createdById       String?
+
+  shipment          Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  @@index([shipmentId])
+  @@index([createdAt])
+}
+
+enum ShipmentStatus {
+  DRAFT
+  PENDING
+  QUOTED
+  CONFIRMED
+  DISPATCHED
+  IN_TRANSIT
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+  ON_HOLD
+  EXCEPTION
+}
+
+enum ShipmentPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum StopType {
+  PICKUP
+  DELIVERY
+  TRANSFER
+  WAREHOUSE
+}
+
+enum StopStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  SKIPPED
+}
+
+// ============================================
+// LOAD OFFERS & MARKETPLACE
+// ============================================
+
+model LoadOffer {
+  id                String   @id @default(cuid())
+  tenantId          String
+  shipmentId        String?
+  title             String
+  description       String?
+  pickupLocation    String
+  pickupCity        String
+  pickupState       String
+  pickupCountry     String
+  pickupLat         Float?
+  pickupLng         Float?
+  pickupDate        DateTime
+  pickupTimeFrom    String?
+  pickupTimeTo      String?
+  deliveryLocation  String
+  deliveryCity      String
+  deliveryState     String
+  deliveryCountry   String
+  deliveryLat       Float?
+  deliveryLng       Float?
+  deliveryDate      DateTime
+  deliveryTimeFrom  String?
+  deliveryTimeTo    String?
+  vehicleTypeId     String?
+  vehicleId         String?
+  weight            Float?
+  volume            Float?
+  pieces            Int?
+  distance          Float?
+  estimatedDuration Float?
+  baseRate          Float?
+  currency          String   @default("USD")
+  minBidAmount      Float?
+  maxBidAmount      Float?
+  autoAcceptThreshold Float?
+  status            LoadOfferStatus @default(OPEN)
+  expiresAt         DateTime?
+  visibility        LoadVisibility @default(PUBLIC)
+  allowedVendorIds  String?
+  awardedVendorId   String?
+  awardedBidId      String?
+  awardedAt         DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  shipment          Shipment? @relation(fields: [shipmentId], references: [id])
+  vehicle           Vehicle? @relation(fields: [vehicleId], references: [id])
+  bids              Bid[]
+  trips             Trip[]
+
+  @@index([tenantId])
+  @@index([status])
+  @@index([expiresAt])
+}
+
+model Bid {
+  id                String   @id @default(cuid())
+  tenantId          String
+  loadOfferId       String
+  vendorId          String
+  amount            Float
+  currency          String   @default("USD")
+  proposedPickupTime DateTime?
+  proposedDeliveryTime DateTime?
+  vehicleId         String?
+  driverId          String?
+  notes             String?
+  status            BidStatus @default(PENDING)
+  validUntil        DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  loadOffer         LoadOffer @relation(fields: [loadOfferId], references: [id], onDelete: Cascade)
+  vendor            Vendor   @relation(fields: [vendorId], references: [id])
+  vehicle           Vehicle? @relation(fields: [vehicleId], references: [id])
+  driver            Driver?  @relation(fields: [driverId], references: [id])
+
+  @@index([loadOfferId])
+  @@index([vendorId])
+  @@index([status])
+}
+
+model VendorRating {
+  id                String   @id @default(cuid())
+  tenantId          String
+  vendorId          String
+  tripId            String?
+  rating            Int
+  onTimeRating      Int?
+  communicationRating Int?
+  conditionRating   Int?
+  comment           String?
+  createdById       String?
+  createdAt         DateTime @default(now())
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  vendor            Vendor   @relation(fields: [vendorId], references: [id])
+
+  @@index([vendorId])
+}
+
+enum LoadOfferStatus {
+  DRAFT
+  OPEN
+  CLOSED
+  AWARDED
+  CANCELLED
+  EXPIRED
+}
+
+enum LoadVisibility {
+  PUBLIC
+  PRIVATE
+  SELECTED_VENDORS
+}
+
+enum BidStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+  EXPIRED
+}
+
+// ============================================
+// TRIPS & TRACKING
+// ============================================
+
+model Trip {
+  id                String   @id @default(cuid())
+  tenantId          String
+  shipmentId        String?
+  loadOfferId       String?
+  vendorId          String
+  vehicleId         String
+  driverId          String
+  tripNumber        String
+  status            TripStatus @default(PLANNED)
+  plannedStartTime  DateTime?
+  plannedEndTime    DateTime?
+  actualStartTime   DateTime?
+  actualEndTime     DateTime?
+  plannedDistance   Float?
+  plannedDuration   Float?
+  actualDistance    Float?
+  actualDuration    Float?
+  originLocation    String?
+  originLat         Float?
+  originLng         Float?
+  destinationLocation String?
+  destinationLat    Float?
+  destinationLng    Float?
+  totalWeight       Float?
+  totalVolume       Float?
+  rate              Float?
+  currency          String   @default("USD")
+  fuelCost          Float?
+  tollCost          Float?
+  otherCosts        Float?
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  shipment          Shipment? @relation(fields: [shipmentId], references: [id])
+  loadOffer         LoadOffer? @relation(fields: [loadOfferId], references: [id])
+  vendor            Vendor   @relation(fields: [vendorId], references: [id])
+  vehicle           Vehicle  @relation(fields: [vehicleId], references: [id])
+  driver            Driver   @relation(fields: [driverId], references: [id])
+  stops             TripStop[]
+  events            TripEvent[]
+  locationEvents    LocationEvent[]
+  alerts            Alert[]
+
+  @@unique([tenantId, tripNumber])
+  @@index([tenantId])
+  @@index([status])
+  @@index([driverId])
+  @@index([vehicleId])
+}
+
+model TripStop {
+  id                String   @id @default(cuid())
+  tripId            String
+  sequence          Int
+  type              StopType
+  locationName      String?
+  address           String
+  city              String
+  state             String
+  country           String
+  postalCode        String?
+  lat               Float?
+  lng               Float?
+  contactName       String?
+  contactPhone      String?
+  instructions      String?
+  plannedDate       DateTime?
+  plannedTimeFrom   String?
+  plannedTimeTo     String?
+  actualArrivalTime DateTime?
+  actualDepartureTime DateTime?
+  status            StopStatus @default(PENDING)
+  distanceFromStart Float?
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  trip              Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@unique([tripId, sequence])
+  @@index([tripId])
+}
+
+model TripEvent {
+  id                String   @id @default(cuid())
+  tripId            String
+  type              TripEventType
+  description       String?
+  location          String?
+  lat               Float?
+  lng               Float?
+  metadata          Json?
+  createdAt         DateTime @default(now())
+  createdById       String?
+
+  trip              Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@index([tripId])
+  @@index([createdAt])
+}
+
+model LocationEvent {
+  id                String   @id @default(cuid())
+  tenantId          String
+  tripId            String?
+  driverId          String?
+  vehicleId         String?
+  lat               Float
+  lng               Float
+  speed             Float?
+  heading           Float?
+  altitude          Float?
+  accuracy          Float?
+  batteryLevel      Float?
+  isGpsValid        Boolean  @default(true)
+  recordedAt        DateTime
+  createdAt         DateTime @default(now())
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  trip              Trip?    @relation(fields: [tripId], references: [id])
+  driver            Driver?  @relation(fields: [driverId], references: [id])
+
+  @@index([tripId])
+  @@index([driverId])
+  @@index([recordedAt])
+}
+
+enum TripStatus {
+  PLANNED
+  DISPATCHED
+  EN_ROUTE_TO_PICKUP
+  AT_PICKUP
+  LOADING
+  IN_TRANSIT
+  AT_DELIVERY
+  UNLOADING
+  COMPLETED
+  CANCELLED
+  ON_HOLD
+  EXCEPTION
+}
+
+enum TripEventType {
+  DISPATCHED
+  PICKED_UP
+  IN_TRANSIT
+  STOP_ARRIVED
+  STOP_DEPARTED
+  DELIVERED
+  DELAYED
+  EXCEPTION
+  CANCELLED
+  NOTE
+}
+
+// ============================================
+// POD (Proof of Delivery)
+// ============================================
+
+model Pod {
+  id                String   @id @default(cuid())
+  shipmentId        String   @unique
+  tripId            String?
+  recipientName     String?
+  recipientSignature String?
+  recipientPhone    String?
+  deliveredAt       DateTime
+  locationLat       Float?
+  locationLng       Float?
+  notes             String?
+  images            String?
+  documents         String?
+  status            PodStatus @default(PENDING)
+  verifiedAt        DateTime?
+  verifiedBy        String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  shipment          Shipment @relation(fields: [shipmentId], references: [id])
+
+  @@index([shipmentId])
+}
+
+enum PodStatus {
+  PENDING
+  SUBMITTED
+  VERIFIED
+  REJECTED
+}
+
+// ============================================
+// BILLING & PAYMENTS
+// ============================================
+
+model Invoice {
+  id                String   @id @default(cuid())
+  tenantId          String
+  invoiceNumber     String
+  customerId        String?
+  vendorId          String?
+  type              InvoiceType
+  status            InvoiceStatus @default(DRAFT)
+  issueDate         DateTime
+  dueDate           DateTime
+  subtotal          Float
+  taxAmount         Float
+  discountAmount    Float   @default(0)
+  totalAmount       Float
+  currency          String   @default("USD")
+  paidAmount        Float   @default(0)
+  notes             String?
+  terms             String?
+  paidAt            DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer          Customer? @relation(fields: [customerId], references: [id])
+  items             InvoiceItem[]
+  payments          Payment[]
+
+  @@unique([tenantId, invoiceNumber])
+  @@index([tenantId])
+  @@index([status])
+  @@index([dueDate])
+}
+
+model InvoiceItem {
+  id                String   @id @default(cuid())
+  invoiceId         String
+  description       String
+  quantity          Float
+  unitPrice         Float
+  taxRate           Float   @default(0)
+  taxAmount         Float   @default(0)
+  totalAmount       Float
+  reference         String?
+  createdAt         DateTime @default(now())
+
+  invoice           Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+}
+
+model Payment {
+  id                String   @id @default(cuid())
+  tenantId          String
+  invoiceId         String?
+  amount            Float
+  currency          String   @default("USD")
+  method            PaymentMethod
+  transactionId     String?
+  status            PaymentStatus @default(PENDING)
+  paidAt            DateTime?
+  notes             String?
+  metadata          Json?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invoice           Invoice? @relation(fields: [invoiceId], references: [id])
+
+  @@index([tenantId])
+  @@index([invoiceId])
+}
+
+model Payout {
+  id                String   @id @default(cuid())
+  tenantId          String
+  vendorId          String
+  payoutNumber      String
+  amount            Float
+  currency          String   @default("USD")
+  status            PayoutStatus @default(PENDING)
+  method            String?
+  transactionId     String?
+  processedAt       DateTime?
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  vendor            Vendor   @relation(fields: [vendorId], references: [id])
+
+  @@index([vendorId])
+  @@index([status])
+}
+
+model Settlement {
+  id                String   @id @default(cuid())
+  tenantId          String
+  vendorId          String
+  tripId            String?
+  totalAmount       Float
+  commissionAmount  Float
+  commissionRate    Float
+  deductionAmount   Float   @default(0)
+  deductionReason   String?
+  netAmount         Float
+  currency          String   @default("USD")
+  status            SettlementStatus @default(PENDING)
+  settledAt         DateTime?
+  payoutId          String?
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  vendor            Vendor   @relation(fields: [vendorId], references: [id])
+
+  @@index([vendorId])
+  @@index([status])
+}
+
+model Commission {
+  id                String   @id @default(cuid())
+  tenantId          String
+  tripId            String?
+  vendorId          String?
+  amount            Float
+  rate              Float
+  type              CommissionType
+  status            CommissionStatus @default(PENDING)
+  settledAt         DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([tenantId])
+}
+
+enum InvoiceType {
+  CUSTOMER_INVOICE
+  VENDOR_SETTLEMENT
+  PLATFORM_COMMISSION
+  CREDIT_NOTE
+  DEBIT_NOTE
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  VIEWED
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CREDIT_CARD
+  BANK_TRANSFER
+  CASH
+  CHECK
+  WIRE_TRANSFER
+  OTHER
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  REFUNDED
+  CANCELLED
+}
+
+enum PayoutStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum SettlementStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  PARTIAL
+  DISPUTED
+}
+
+enum CommissionType {
+  PLATFORM_FEE
+  SERVICE_FEE
+  TRANSACTION_FEE
+  OTHER
+}
+
+enum CommissionStatus {
+  PENDING
+  EARNED
+  SETTLED
+  CANCELLED
+}
+
+// ============================================
+// DISPUTES
+// ============================================
+
+model Dispute {
+  id                String   @id @default(cuid())
+  tenantId          String
+  tripId            String?
+  shipmentId        String?
+  invoiceId         String?
+  type              DisputeType
+  status            DisputeStatus @default(OPEN)
+  priority          DisputePriority @default(MEDIUM)
+  subject           String
+  description       String
+  requestedAmount   Float?
+  currency          String   @default("USD")
+  resolvedAmount    Float?
+  resolution        String?
+  openedBy          String?
+  assignedTo        String?
+  resolvedAt        DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  messages          DisputeMessage[]
+
+  @@index([tenantId])
+  @@index([status])
+}
+
+model DisputeMessage {
+  id                String   @id @default(cuid())
+  disputeId         String
+  message           String
+  attachments       String?
+  sentBy            String?
+  createdAt         DateTime @default(now())
+
+  dispute           Dispute  @relation(fields: [disputeId], references: [id], onDelete: Cascade)
+
+  @@index([disputeId])
+}
+
+enum DisputeType {
+  DAMAGE
+  DELAY
+  WRONG_DELIVERY
+  MISSING_CARGO
+  BILLING_DISPUTE
+  SERVICE_QUALITY
+  OTHER
+}
+
+enum DisputeStatus {
+  OPEN
+  IN_PROGRESS
+  ESCALATED
+  RESOLVED
+  CLOSED
+  REJECTED
+}
+
+enum DisputePriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+// ============================================
+// WAREHOUSES & STORAGE
+// ============================================
+
+model Warehouse {
+  id                String   @id @default(cuid())
+  tenantId          String
+  name              String
+  code              String?
+  address           String
+  city              String
+  state             String
+  country           String
+  postalCode        String?
+  lat               Float?
+  lng               Float?
+  contactName       String?
+  contactPhone      String?
+  contactEmail      String?
+  capacity          Float?
+  status            EntityStatus @default(ACTIVE)
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+}
+
+enum EntityStatus {
+  ACTIVE
+  INACTIVE
+}
+
+// ============================================
+// GEOFENCES & ALERTS
+// ============================================
+
+model Geofence {
+  id                String   @id @default(cuid())
+  tenantId          String
+  name              String
+  type              GeofenceType
+  coordinates       String
+  radius            Float?
+  centerLat         Float?
+  centerLng         Float?
+  isActive          Boolean  @default(true)
+  alertOnEntry      Boolean  @default(false)
+  alertOnExit       Boolean  @default(false)
+  metadata          Json?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+model Alert {
+  id                String   @id @default(cuid())
+  tenantId          String
+  tripId            String?
+  type              AlertType
+  severity          AlertSeverity
+  title             String
+  message           String
+  metadata          Json?
+  isRead            Boolean  @default(false)
+  acknowledgedAt    DateTime?
+  acknowledgedBy    String?
+  resolvedAt        DateTime?
+  createdAt         DateTime @default(now())
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  trip              Trip?    @relation(fields: [tripId], references: [id])
+
+  @@index([tenantId])
+  @@index([tripId])
+  @@index([isRead])
+}
+
+enum GeofenceType {
+  CIRCLE
+  POLYGON
+  ROUTE_CORRIDOR
+}
+
+enum AlertType {
+  ROUTE_DEVIATION
+  DELAY
+  GEOFENCE_ENTRY
+  GEOFENCE_EXIT
+  SPEED_VIOLATION
+  STOP_EXCEEDED
+  DOCUMENT_EXPIRY
+  MAINTENANCE_DUE
+  COMPLIANCE_ISSUE
+  OTHER
+}
+
+enum AlertSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+// ============================================
+// NOTIFICATIONS
+// ============================================
+
+model Notification {
+  id                String   @id @default(cuid())
+  tenantId          String
+  userId            String?
+  type              NotificationType
+  channel           NotificationChannel
+  title             String
+  message           String
+  data              Json?
+  isRead            Boolean  @default(false)
+  sentAt            DateTime?
+  readAt            DateTime?
+  createdAt         DateTime @default(now())
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([userId])
+  @@index([isRead])
+}
+
+enum NotificationType {
+  SHIPMENT_CREATED
+  SHIPMENT_DISPATCHED
+  SHIPMENT_DELIVERED
+  TRIP_ASSIGNED
+  TRIP_STARTED
+  TRIP_COMPLETED
+  LOAD_OFFER_RECEIVED
+  BID_ACCEPTED
+  INVOICE_GENERATED
+  PAYMENT_RECEIVED
+  ALERT
+  SYSTEM
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  SMS
+  PUSH
+  WHATSAPP
+}
+
+// ============================================
+// AUDIT & SECURITY
+// ============================================
+
+model AuditLog {
+  id                String   @id @default(cuid())
+  tenantId          String
+  actorId           String?
+  action            String
+  entity            String
+  entityId          String?
+  oldValue          Json?
+  newValue          Json?
+  ipAddress         String?
+  userAgent         String?
+  metadata          Json?
+  createdAt         DateTime @default(now())
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  actor             User?    @relation("Actor", fields: [actorId], references: [id])
+
+  @@index([tenantId])
+  @@index([entity, entityId])
+  @@index([createdAt])
+}
+
+model ApiKey {
+  id                String   @id @default(cuid())
+  tenantId          String
+  name              String
+  keyHash           String
+  permissions       Json?
+  lastUsedAt        DateTime?
+  expiresAt         DateTime?
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([keyHash])
+  @@index([tenantId])
+}
+
+model Webhook {
+  id                String   @id @default(cuid())
+  tenantId          String
+  name              String
+  url               String
+  secret            String?
+  events            String
+  isActive          Boolean  @default(true)
+  lastTriggeredAt   DateTime?
+  failureCount      Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+model Integration {
+  id                String   @id @default(cuid())
+  tenantId          String
+  name              String
+  type              IntegrationType
+  config            Json?
+  credentials       Json?
+  isActive          Boolean  @default(true)
+  lastSyncAt        DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+enum IntegrationType {
+  ERP
+  CRM
+  WMS
+  ACCOUNTING
+  MAPS
+  PAYMENT
+  NOTIFICATION
+  OTHER
+}
+
+// ============================================
+// SESSIONS
+// ============================================
+
+model Session {
+  id                String   @id
+  userId            String
+  tenantId          String
+  expiresAt         DateTime
+  createdAt         DateTime @default(now())
+
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tenantId])
+  @@index([expiresAt])
+}

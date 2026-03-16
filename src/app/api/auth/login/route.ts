@@ -331,14 +331,12 @@ export async function POST(request: NextRequest) {
 
     return response;
 
-  } catch (error) {
-    console.error(`[${requestId}] Login error:`, error);
-    return createErrorResponse(
-      AuthErrorCode.INTERNAL_ERROR,
-      500,
-      requestId
-    );
-  }
+  } } catch (error) {
+  console.error("LOGIN ERROR:", error);
+  return Response.json(
+    { error: error instanceof Error ? error.message : "Unknown error" },
+    { status: 500 }
+  );
 }
 
 // Helper function to create consistent error responses
